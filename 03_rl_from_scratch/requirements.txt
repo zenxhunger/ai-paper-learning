@@ -1,0 +1,5 @@
+jax
+gymnasium
+scipy
+matplotlib
+torch

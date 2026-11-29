@@ -1,0 +1,86 @@
+# 03 · RL from Scratch in Pure JAX (REINFORCE → GAE → PPO → 37 Details)
+
+A minimal, framework-free pure-JAX implementation of the foundational policy-gradient reinforcement learning progression, built to develop first-hand intuition for both **RL mechanics/failure modes** and **JAX functional programming** (`PRNGKey`, PyTrees, `jax.value_and_grad`, `@jax.jit`, `jax.lax.scan`), cross-checked against a CleanRL-faithful PyTorch PPO reference.
+
+## Papers Covered
+
+| # | Paper | Core Concepts Verified |
+|---|---|---|
+| 1 | [REINFORCE (Williams, 1992)](https://link.springer.com/article/10.1007/BF00992696) & [Pong from Pixels (Karpathy, 2016)](https://karpathy.github.io/2016/05/31/rl/) | Policy Gradient, Credit Assignment, Discount Factor (`γ`), Baseline |
+| 2 | [GAE (Schulman et al., 2015)](https://arxiv.org/abs/1506.02438) | Critic `V(s)`, Advantage Function, GAE `λ` Bias-Variance Tradeoff |
+| 3 | [PPO (Schulman et al., 2017)](https://arxiv.org/abs/1707.06347) | Distribution Drift, Policy Cliff, Clipped Surrogate Objective (`ε`) |
+| 4 | [Deep RL That Matters (Henderson et al., 2017)](https://arxiv.org/abs/1709.06560) & [37 Implementation Details of PPO (Huang et al., 2022)](https://iclr-blog-track.github.io/2022/03/25/ppo-implementation-details/) | Obs/Reward Normalization, Orthogonal `0.01` Init, Grad Clip `0.5`, 10-Seed Variance |
+
+## Setup & Reproduction (Apple Silicon M2 CPU)
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# Module 01: REINFORCE (CartPole-v1, 5 seeds)
+JAX_PLATFORMS=cpu .venv/bin/python 01_reinforce.py --all
+
+# Module 02: Actor-Critic + GAE lambda sweep (Pendulum-v1, 5 seeds)
+JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
+
+# Module 03: PPO Clip vs No-Clip (CartPole-v1, K=10 reuse epochs, 5 seeds)
+JAX_PLATFORMS=cpu .venv/bin/python 03_ppo_clip.py --all
+
+# Module 04: 37-Details Ablation (Pendulum-v1), 10-Seed Fork & CleanRL PyTorch Check
+JAX_PLATFORMS=cpu .venv/bin/python 04_details_and_seeds.py --only all
+
+# Generate all 4 figures
+.venv/bin/python plot_results.py --only all
+```
+
+## Measured Results (2026-11-28 / 11-29, M2 CPU)
+
+### Module 01 · REINFORCE (`CartPole-v1`, max 500, 5 seeds, 120 updates)
+
+| Setting | Final 20-Update Mean | Median `grad_norm` | Max `grad_norm` | Key Observation |
+|---|---:|---:|---:|---|
+| `γ = 1.0`, no baseline | `458.9 ± 50.6` | `10.10` | `48.27` | Reaches 500 under Adam, then kicks itself off (seed 4 drops to `367.1`) |
+| `γ = 0.99`, no baseline | **`333.8 ± 119.8`** | `3.85` | `13.04` | **Counter-intuitive drop**: discounting compresses bad (`+78`) and good (`+99`) returns too close while all remain positive |
+| `γ = 0.99`, + mean baseline | **`483.6 ± 21.5`** | **`1.51`** | **`5.81`** | Subtracting mean flips bad trajectories negative; highest score & lowest variance |
+
+![Module 01 REINFORCE](figures/01_reinforce.png)
+
+### Module 02 · Actor-Critic + GAE (`Pendulum-v1`, 80k steps, 1-epoch A2C, 5 seeds)
+
+| `gae_lambda` | Final 10-Update Mean | Critic `EV` | Mean `adv_std` | Key Observation |
+|---|---:|---:|---:|---|
+| `λ = 0.00` (1-step TD) | `-1363.2 ± 33.0` | `0.93` | `0.32` | **Self-fulfilling EV illusion**: bootstrapping off an inaccurate critic gives fake-high EV while dragging policy down |
+| `λ = 0.95` (GAE sweet spot) | `-1197.5 ± 36.4` | `0.29` | `0.44` | Beats `λ=0` by ~166 pts with half the advantage std of `λ=1.0` |
+| `λ = 1.00` (Monte Carlo) | `-1179.6 ± 18.8` | `0.20` | `0.92` | Nearly 3× advantage std vs `λ=0`; 1-epoch A2C only makes 80 updates in 80k steps (under-trained → motivates PPO reuse) |
+
+![Module 02 GAE](figures/02_gae_a2c.png)
+
+### Module 03 · PPO Clip vs No-Clip (`CartPole-v1`, 50k steps, `K = 10` epochs, 5 seeds) + CleanRL Check
+
+| Setting | Peak → Final Mean | `max_KL` (median) | Mean `clipfrac` | Key Observation |
+|---|---:|---:|---:|---|
+| `no_clip` (JAX) | `448.4 → 348.0 ± 152.9` | **`0.932`** | `0.0%` | **Policy cliff reproduced**: collapses from ~350 to ~100 at 19k steps |
+| `clip_0.1` (JAX) | `495.2 →` **`472.4 ± 7.9`** | **`0.003`** | `4.2%` | 300× smaller KL drift; tightest variance across all 5 seeds |
+| `clip_0.2` (JAX) | `487.2 → 407.2 ± 67.6` | `0.011` | `2.6%` | Looser fence under aggressive `K=10` increases late-stage variance |
+| `clip_0.5` (JAX) | `483.4 → 391.5 ± 140.1` | `0.058` | `1.6%` | Variance scales monotonically with fence width (`7.9 → 67.6 → 140.1 → 152.9`) |
+| **CleanRL PyTorch `ε = 0.2`** | **`471.8 ± 15.5`** | — | — | Cross-framework check matches our pure-JAX implementation |
+
+![Module 03 PPO Clip](figures/03_ppo_clip.png)
+
+### Module 04 · Implementation Details Ablation & 10-Seed Fork (`Pendulum-v1`, 80k steps, 5/10 seeds)
+
+| Setting | Final 10-Update Mean (5s) | Median `grad_norm` | Key Observation |
+|---|---:|---:|---|
+| `full_ppo` (all details on) | **`-1057.3 ± 92.3`** | `0.46` | Clean steady climb (80k is early ramp; full solve ~200k–300k) |
+| `default_init` (no orthogonal `0.01`) | `-1067.0 ± 115.9` | `0.64` | Slightly noisier variance in early ramp |
+| `no_grad_clip_advnorm` | `-1097.6 ± 43.8` | `0.21` | Slower progress without advantage normalization |
+| **`no_obs_rew_norm`** | **`-1171.9 ± 85.7`** | **`195.34`** | **425× gradient explosion** on raw `[-1600, 0]` rewards; stalls flat |
+
+- **10-Seed Fork (identical `full_ppo` on seeds `0..9`)**: Best 5 seeds mean = **`-964.9`** vs worst 5 seeds mean = **`-1138.3`** (**Welch `t = 3.34, p = 0.0146`**); unbiased even-vs-odd split gives `p = 0.6740`.
+
+![Module 04 Details & Seeds](figures/04_details_and_seeds.png)
+
+## Two Real JAX Engineering Lessons Hit During This Build
+
+1. **Dynamic shapes trigger XLA recompilation**: Variable-length episode batches caused `@jax.jit` to recompile every update (>60s stall). Fixing buffer capacity with `padding + mask` reduced compilation to once.
+2. **Per-step scalar JAX dispatch tax**: Calling a jitted 4-dim MLP inside a Python `while not done` loop incurs ~0.2ms Python→XLA overhead per step. Snapshotting the parameter PyTree to NumPy once per rollout (`to_numpy_tree`) while keeping all batched gradient updates and GAE `lax.scan` in `@jax.jit` cut 5-seed runtime from >120s to ~17–25s.
