@@ -2,13 +2,15 @@
 """Export experiment 01 for the interactive figures on the site (seed 4).
 
   rounds.json   every training episode of all 120 rounds, all three cars, every step
-  closeup.json  round 60, yellow car, episode 2: states plus the three weightings
+  closeup.json  round 60, yellow car, episode 2: position and angle at every step
+  weights.json  round 60, yellow car, all 5 episodes: states plus every action (0 left, 1 right);
+                the page computes the weights from the episode lengths
 
 Usage: export_exp01_web.py <output dir>
 
 rounds.json keeps x (1/1000 of a track unit) and angle (1/1000 rad) as integers. Each episode is
 [length, outcome, x0, dx0, a0, da0, codes]; `codes` holds the second differences of x then angle,
-one character each, as chr(80 + d). The decoder is in zenxhunger src/scripts/live/data.js.
+one character each, as chr(80 + d). The decoder is in zenxhunger src/scripts/live/shared.js.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+import gymnasium as gym
 import numpy as np
 
 import render_exp01_story as story
@@ -45,6 +48,22 @@ def decode(ep: list) -> np.ndarray:
     return np.stack(cols, 1)
 
 
+def recover_actions(states: np.ndarray) -> str:
+    """Training logs keep states, not actions. Replay both actions from every recorded state in the
+    real environment: one reproduces the next state, the other lands far away."""
+    env = gym.make("CartPole-v1").unwrapped
+    env.reset(seed=0)
+    actions = ""
+    for now, after in zip(states[:-1], states[1:]):
+        errors = []
+        for action in (0, 1):
+            env.state, env.steps_beyond_terminated = tuple(float(v) for v in now), None
+            errors.append(float(np.abs(env.step(action)[0] - after).max()))
+        assert min(errors) < 1e-5 and max(errors) > 0.1, errors
+        actions += str(int(np.argmin(errors)))
+    return actions
+
+
 def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -71,12 +90,14 @@ def main() -> None:
 
     data = story.capture(ref)
     s = story.closeup_episode(data)
-    _, r1, r99, base, flip = story.weights_example(data)
     (out / "closeup.json").write_text(json.dumps({
         "x": [round(float(v), 4) for v in s[:, 0]], "angle": [round(float(v), 5) for v in s[:, 2]],
-        "red": [int(v) for v in r1], "yellow": [round(float(v), 2) for v in r99],
-        "green": [round(float(v - base), 2) for v in r99], "firstNegative": flip,
     }, separators=(",", ":")))
+
+    episodes = [{"episode": encode(*e), "actions": recover_actions(e[0])} for e in data[1]["eps"][60]]
+    assert [e["episode"] for e in episodes] == cars[1]["rounds"][59]
+    assert all(len(e["actions"]) == e["episode"][0] for e in episodes)
+    (out / "weights.json").write_text(json.dumps(episodes, separators=(",", ":")))
     print(f"{steps} steps, {sum(len(r) for c in cars for r in c['rounds'])} episodes, max rounding error {worst:.5f}")
 
 
