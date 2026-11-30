@@ -21,6 +21,7 @@ python3.12 -m venv .venv
 JAX_PLATFORMS=cpu .venv/bin/python 01_reinforce.py --all
 JAX_PLATFORMS=cpu .venv/bin/python 01_diagnostics.py       # 20 seeds, failure modes, gradient direction (~5 min)
 JAX_PLATFORMS=cpu .venv/bin/python render_exp01_story.py   # article close-up, full replay + 4 figures (macOS font: Hiragino Sans GB)
+JAX_PLATFORMS=cpu .venv/bin/python export_exp01_web.py <dir>  # all 120 rounds of seed 4 for the interactive web figures
 
 # Module 02: Actor-Critic + GAE lambda sweep (Pendulum-v1, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
