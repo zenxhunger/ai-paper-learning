@@ -115,7 +115,8 @@ def main() -> None:
         finals[name] = np.array([l["run"]["final_20_mean"] for l in logs])
         grad = np.array([l["run"]["grad_norm"] for l in logs])
         rms, step = (np.array([l[k] for l in logs]) for k in ("rms_w", "step"))
-        grp = {"final20_per_seed": finals[name].tolist(), "rms_w": rms[:5].tolist()}
+        grp = {"final20_per_seed": finals[name].tolist(), "rms_w": rms[:5].tolist(),
+               "outcomes_late_per_seed": [dict(Counter(x for upd in l["outcomes"][LATE:] for x in upd)) for l in logs]}
         for n in (5, N_SEEDS):
             c = Counter(x for l in logs[:n] for upd in l["outcomes"][LATE:] for x in upd)
             first = Counter(x for l in logs[:n] for upd in l["outcomes"][:20] for x in upd)

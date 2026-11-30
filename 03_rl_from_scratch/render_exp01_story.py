@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Experiment 01 visuals for the Chinese article. All share colours and round markers 1-4.
 
+  exp01_closeup.gif   one real episode (seed 4, round 60, yellow, episode 2), every step, true state and score
+  exp01_outcomes.png  how late-training episodes ended, 5 vs. 20 seeds
   exp01_replay.gif    the real 5 training episodes behind one curve point (seed 4), point rises live
   exp01_score.png     5-seed score curve
   exp01_weights.png   one real off-track episode, weighted three ways
@@ -165,7 +167,102 @@ def render_replay(data: list[dict]) -> None:
     save_gif(frames, durations, "exp01_replay.gif")
 
 
+# --------------------------------------------------------------------------- close-up of one episode
+
+def closeup_episode(data):
+    """Seed 4, round 60, yellow car, episode 2. states[t] is the state after t steps, so score == t."""
+    states, terminated = data[1]["eps"][60][1]
+    assert len(states) == 163 and terminated and states[-1, 0] < -2.4
+    assert np.abs(states[:-1, 0]).max() < 2.4 and np.degrees(np.abs(states[:, 2])).max() < 12
+    return states
+
+
+def render_closeup(data) -> None:
+    states = closeup_episode(data)
+    deg = np.degrees(states[:, 2])
+    print("closeup", "max |angle|", np.abs(deg).max().round(2), [(t, round(float(states[t, 0]), 3), round(float(deg[t]), 2)) for t in (0, 50, 100, 161, 162)])
+    fig = plt.figure(figsize=(10.8, 11.8), dpi=80, facecolor=BG)
+    scene = fig.add_axes([0.03, 0.50, 0.94, 0.30])
+    ax_x = fig.add_axes([0.17, 0.275, 0.79, 0.125])
+    ax_a = fig.add_axes([0.17, 0.055, 0.79, 0.125])
+    fig.text(0.5, 0.965, "种子 4 · 第 60 轮 · 黄车第 2 局", color=GOLD, fontsize=31, ha="center", va="center")
+    head = fig.text(0.5, 0.91, "", color=TEXT, fontsize=34, ha="center", va="center")
+    read = fig.text(0.5, 0.855, "", color=TEXT, fontsize=27, ha="center", va="center")
+
+    frames, durations = [], []
+    for t in range(163):
+        x, th = float(states[t, 0]), float(states[t, 2])
+        done = t == 162
+        scene.clear()
+        scene.axis("off")
+        scene.set_xlim(-2.95, 2.95)
+        scene.set_ylim(-0.42, 1.5)
+        scene.set_aspect("equal", anchor="C")
+        for side in (-2.4, 2.4):
+            hit = done and side < 0
+            scene.plot([side] * 2, [-0.1, 1.45], color=RED if hit else MUTED, linewidth=5 if hit else 3, linestyle="-" if hit else (0, (2, 2)))
+            scene.text(side, -0.38, f"边界 {side:g}", color=RED if hit else MUTED, fontsize=24, ha="center", va="bottom")
+        scene.plot([-2.95, 2.95], [0, 0], color=GRID, linewidth=4)
+        scene.plot([0, 0], [-0.07, 0.07], color=MUTED, linewidth=3)
+        scene.add_patch(Rectangle((x - 0.25, 0), 0.5, 0.24, facecolor=GOLD, zorder=3))
+        scene.plot([x, x + np.sin(th)], [0.24, 0.24 + np.cos(th)], color=TEXT, linewidth=9, solid_capstyle="round", zorder=4)
+        head.set_text(f"第 {t} 步　得分 {t}" + ("　出轨，结束" if done else ""))
+        head.set_color(RED if done else TEXT)
+        read.set_text(f"车的位置 {x:.2f}　杆子偏 {abs(deg[t]):.1f}°")
+        for ax, ys, lim, limit, title, ticks, labels in (
+            (ax_x, states[:, 0], (-3.0, 0.6), [-2.4], "车的位置" + ("：越过边界" if done else "（边界 ±2.4）"), [0, -2.4], ["0", "-2.4"]),
+            (ax_a, deg, (-15, 15), [-12, 12], "杆子角度" + ("：没到 12°，杆子没倒" if done else "（超过 12° 算倒下）"), [-12, 0, 12], ["-12°", "0°", "12°"]),
+        ):
+            ax.clear()
+            clean(ax, 23)
+            ax.grid(False)
+            ax.set_xlim(0, 166)
+            ax.set_ylim(*lim)
+            ax.set_yticks(ticks, labels)
+            ax.set_xticks([])
+            ax.axhline(0, color=GRID, linewidth=1.5)
+            for v in limit:
+                ax.axhline(v, color=MUTED, linewidth=2.5, linestyle=(0, (3, 3)))
+            ax.plot(range(t + 1), ys[: t + 1], color=GOLD, linewidth=5)
+            ax.scatter([t], [ys[t]], s=190, color=RED if done and ax is ax_x else TEXT, zorder=5, clip_on=False)
+            ax.set_title(title, color=TEXT, fontsize=26, loc="left", pad=12)
+        ax_a.set_xticks([0, 50, 100, 162])
+        fig.canvas.draw()
+        frames.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy()))
+        durations.append(80)
+    durations[0], durations[-1] = 1200, 5000
+    plt.close(fig)
+    save_gif(frames, durations, "exp01_closeup.gif")
+
+
 # --------------------------------------------------------------------------- still figures
+
+def plot_outcomes(diag) -> None:
+    kinds = [("full", "撑满 500 步", "#4B5563"), ("pole", "杆子倒下", "#9AA0A6"), ("track", "开出轨道", "#E07A3F")]
+    fig, axes = plt.subplots(2, 1, figsize=(10.8, 9.6), facecolor=BG)
+    fig.subplots_adjust(left=0.15, right=0.96, top=0.75, bottom=0.03, hspace=0.42)
+    fig.text(0.04, 0.95, "第 61–120 轮，每局怎么结束？", color=TEXT, fontsize=30, va="center")
+    for i, (_, label, color) in enumerate(kinds):
+        fig.text(0.04 + 0.32 * i, 0.875, f"■ {label}", color=color if i else "#8B95A5", fontsize=25, va="center")
+    for ax, n, note in zip(axes, (5, 20), ("5 个种子：每辆车 1,500 局", "20 个种子：每辆车 6,000 局")):
+        clean(ax)
+        ax.grid(False)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlim(0, 100)
+        ax.set_ylim(2.5, -0.5)
+        ax.set_title(note, color=TEXT, fontsize=27, loc="left", pad=14)
+        for row, (key, _, _, color, car, _) in enumerate(GROUPS):
+            left = 0.0
+            for kind, _, face in kinds:
+                v = 100 * diag["groups"][key][f"{n}_seeds"]["outcomes_late"].get(kind, 0)
+                ax.barh(row, v, left=left, color=face, height=0.68, edgecolor=BG, linewidth=3)
+                if v >= 5:
+                    ax.text(left + v / 2, row, f"{v:.0f}%", color="#FFFFFF" if kind == "full" else BG, fontsize=24 if v >= 8 else 19, ha="center", va="center")
+                left += v
+            ax.text(-2, row, car, color=color, fontsize=26, ha="right", va="center")
+    finish(fig, "exp01_outcomes.png")
+
 
 def band(ax, ys, color, label):
     xs, m, s = np.arange(1, 121), np.mean(ys, 0), np.std(ys, 0)
@@ -182,13 +279,13 @@ def finish(fig, name):
 
 def legend(fig, y):
     for i, (*_, color, car, rule) in enumerate(GROUPS):
-        fig.text(0.085 + [0, 0.27, 0.50][i], y, f"● {car}：{rule}", color=color, fontsize=20, va="center")
+        fig.text(0.085 + [0, 0.29, 0.54][i], y, f"● {car}：{rule}", color=color, fontsize=23, va="center")
 
 
 def plot_score(ref):
-    fig, ax = plt.subplots(figsize=(10.8, 6.6), facecolor=BG)
-    fig.subplots_adjust(left=0.085, right=0.97, top=0.75, bottom=0.12)
-    clean(ax)
+    fig, ax = plt.subplots(figsize=(10.8, 8.4), facecolor=BG)
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.77, bottom=0.14)
+    clean(ax, 24)
     for key, _, _, color, car, _ in GROUPS:
         band(ax, [r["mean_return"] for r in ref[key]["runs"]], color, car)
     ax.set_xlim(0, 124)
@@ -198,7 +295,7 @@ def plot_score(ref):
     draw_marks(ax)
     fig.text(0.085, 0.945, "得分：一局平均撑了多少步？", color=TEXT, fontsize=28, va="center")
     legend(fig, 0.875)
-    fig.text(0.97, 0.025, "策略更新轮数", color=MUTED, fontsize=18, ha="right")
+    fig.text(0.97, 0.02, "策略更新轮数", color=MUTED, fontsize=23, ha="right")
     finish(fig, "exp01_score.png")
 
 
@@ -221,16 +318,16 @@ def weights_example(data):
 def plot_weights(data):
     states, r1, r99, base, flip = weights_example(data)
     xs = np.arange(1, 163)
-    fig, (a0, ax) = plt.subplots(2, 1, figsize=(10.8, 8.4), facecolor=BG, sharex=True, height_ratios=[1, 2.1])
-    fig.subplots_adjust(left=0.095, right=0.97, top=0.84, bottom=0.095, hspace=0.36)
-    clean(a0)
-    clean(ax)
+    fig, (a0, ax) = plt.subplots(2, 1, figsize=(10.8, 10.4), facecolor=BG, sharex=True, height_ratios=[1, 2.1])
+    fig.subplots_adjust(left=0.12, right=0.97, top=0.86, bottom=0.095, hspace=0.3)
+    clean(a0, 24)
+    clean(ax, 24)
     a0.plot(xs, states[:162, 0], color=TEXT, linewidth=3.4)
     a0.axhline(-2.4, color=MUTED, linewidth=2, linestyle=(0, (2, 3)))
-    a0.text(2, -2.28, "左侧边界", color=MUTED, fontsize=18, va="bottom")
+    a0.text(2, -2.28, "左侧边界", color=MUTED, fontsize=23, va="bottom")
     a0.set_ylim(-2.7, 0.6)
     a0.set_yticks([0, -2.4], ["轨道\n中央", "出轨"])
-    a0.set_title("小车在哪里", color=TEXT, fontsize=22, loc="left", pad=10)
+    a0.set_title("推车之前，车在哪里", color=TEXT, fontsize=26, loc="left", pad=10)
     for w, color in ((r1, RED), (r99, GOLD), (r99 - base, MINT)):
         ax.plot(xs, w, color=color, linewidth=3.8, zorder=3)
     ax.axhline(0, color=TEXT, linewidth=1.6)
@@ -241,12 +338,12 @@ def plot_weights(data):
     ax.set_ylim(-95, 175)
     ax.set_yticks([-50, 0, 50, 100, 150])
     ax.set_xticks([1, 40, 80, 120, 162])
-    ax.text(58, 122, "红：越早的动作，权重越大", color=RED, fontsize=20)
-    ax.text(3, 34, "黄：压扁了，但全是正数", color=GOLD, fontsize=20)
-    ax.text(flip + 3, -84, f"绿：从第 {flip} 步起变成负数", color=MINT, fontsize=20)
-    ax.set_title("每一步动作拿到的权重", color=TEXT, fontsize=22, loc="left", pad=10)
-    fig.text(0.095, 0.95, "同一局出轨的车，三种算法怎么打分？", color=TEXT, fontsize=28, va="center")
-    fig.text(0.97, 0.02, "这一局的第几步", color=MUTED, fontsize=18, ha="right")
+    ax.text(60, 124, "红：不打折，从 162 到 1", color=RED, fontsize=24)
+    ax.text(3, 30, "黄：打折，全是正数", color=GOLD, fontsize=24)
+    ax.text(flip + 3, -84, f"绿：第 {flip} 个起变成负数", color=MINT, fontsize=24)
+    ax.set_title("每个动作拿到的权重", color=TEXT, fontsize=26, loc="left", pad=10)
+    fig.text(0.04, 0.955, "还是这一局：三种算法怎么给权重？", color=TEXT, fontsize=28, va="center")
+    fig.text(0.97, 0.02, "这一局的第几个动作", color=MUTED, fontsize=23, ha="right")
     finish(fig, "exp01_weights.png")
 
 
@@ -286,6 +383,8 @@ def main() -> None:
     for upd, mark in MARKS.items():
         print(mark, upd, [[len(s) - 1 for s, _ in d["eps"][upd]] for d in data], [d["curve"][upd - 1] for d in data])
     plot_score(ref)
+    plot_outcomes(diag)
+    render_closeup(data)
     plot_weights(data)
     plot_gradient(ref, diag)
     render_replay(data)
