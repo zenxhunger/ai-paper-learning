@@ -73,6 +73,27 @@ def draw_marks(ax, size=26):
         ax.text(r, 1.02, m, transform=ax.get_xaxis_transform(), color=TEXT, fontsize=size, ha="center", va="bottom")
 
 
+def save_gif(frames: list[Image.Image], durations: list[int], name: str) -> None:
+    # One palette for all frames: no colour flicker, much smaller file.
+    ends = [i for i, d in enumerate(durations) if d > 1000]
+    sample = Image.new("RGB", (frames[0].width, frames[0].height * len(ends)))
+    for k, i in enumerate(ends):
+        sample.paste(frames[i], (0, k * frames[0].height))
+    pal = sample.quantize(63, dither=Image.Dither.NONE)
+    idx = [np.asarray(f.quantize(palette=pal, dither=Image.Dither.NONE)) for f in frames]
+    # Store only the pixels that changed; the rest are transparent (index 63) over the previous frame.
+    q = []
+    for k, cur in enumerate(idx):
+        im = Image.fromarray(cur if k == 0 else np.where(cur == idx[k - 1], 63, cur).astype(np.uint8), "P")
+        im.putpalette(pal.getpalette()[: 63 * 3] + [0, 0, 0])
+        q.append(im)
+    out = FIGS / name
+    # sharp (used by the site build) refuses animations above 268 Mpx in total.
+    assert len(q) * frames[0].width * frames[0].height < 250_000_000
+    q[0].save(out, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=False, disposal=1, transparency=63)
+    print(f"{out.name}: {len(q)} frames, {sum(durations) / 1000:.0f}s, {out.stat().st_size / 1e6:.1f} MB")
+
+
 # --------------------------------------------------------------------------- replay
 
 def draw_lanes(ax, episodes, t, color):
@@ -141,24 +162,7 @@ def render_replay(data: list[dict]) -> None:
         durations[-1] = 3200
     plt.close(fig)
 
-    # One palette for all frames: no colour flicker, much smaller file.
-    ends = [i for i, d in enumerate(durations) if d > 1000]
-    sample = Image.new("RGB", (frames[0].width, frames[0].height * len(ends)))
-    for k, i in enumerate(ends):
-        sample.paste(frames[i], (0, k * frames[0].height))
-    pal = sample.quantize(63, dither=Image.Dither.NONE)
-    idx = [np.asarray(f.quantize(palette=pal, dither=Image.Dither.NONE)) for f in frames]
-    # Store only the pixels that changed; the rest are transparent (index 63) over the previous frame.
-    q = []
-    for k, cur in enumerate(idx):
-        im = Image.fromarray(cur if k == 0 else np.where(cur == idx[k - 1], 63, cur).astype(np.uint8), "P")
-        im.putpalette(pal.getpalette()[: 63 * 3] + [0, 0, 0])
-        q.append(im)
-    out = FIGS / "exp01_replay.gif"
-    # sharp (used by the site build) refuses animations above 268 Mpx in total.
-    assert len(q) * frames[0].width * frames[0].height < 250_000_000
-    q[0].save(out, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=False, disposal=1, transparency=63)
-    print(f"{out.name}: {len(q)} frames, {sum(durations) / 1000:.0f}s, {out.stat().st_size / 1e6:.1f} MB")
+    save_gif(frames, durations, "exp01_replay.gif")
 
 
 # --------------------------------------------------------------------------- still figures

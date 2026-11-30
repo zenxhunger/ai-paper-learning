@@ -24,6 +24,8 @@ JAX_PLATFORMS=cpu .venv/bin/python render_exp01_story.py   # article replay + 3 
 
 # Module 02: Actor-Critic + GAE lambda sweep (Pendulum-v1, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
+JAX_PLATFORMS=cpu .venv/bin/python 02_diagnostics.py       # fixed setup, 20 seeds, ablation, gradient directions (~20 min)
+JAX_PLATFORMS=cpu .venv/bin/python render_exp02_story.py   # article replay + 3 figures
 
 # Module 03: PPO Clip vs No-Clip (CartPole-v1, K=10 reuse epochs, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 03_ppo_clip.py --all
@@ -54,15 +56,40 @@ JAX_PLATFORMS=cpu .venv/bin/python 04_details_and_seeds.py --only all
 - **Direction agreement** (same policies and rollouts, three weightings; mean cosine between gradients of independent 5-episode batches; 45 policy snapshots): `0.08 / 0.05 / 0.16`. Discounting alone does not make the direction more consistent; subtracting the mean does (higher than discount-only in 33/45 snapshots).
 - These results fit together but do not prove that direction inconsistency causes the off-track failures.
 
-### Module 02 · Actor-Critic + GAE (`Pendulum-v1`, 80k steps, 1-epoch A2C, 5 seeds)
+### Module 02 · Actor-Critic + GAE (`Pendulum-v1`)
 
-| `gae_lambda` | Final 10-Update Mean | Critic `EV` | Mean `adv_std` | Key Observation |
-|---|---:|---:|---:|---|
-| `λ = 0.00` (1-step TD) | `-1363.2 ± 33.0` | `0.93` | `0.32` | **Self-fulfilling EV illusion**: bootstrapping off an inaccurate critic gives fake-high EV while dragging policy down |
-| `λ = 0.95` (GAE sweet spot) | `-1197.5 ± 36.4` | `0.29` | `0.44` | Beats `λ=0` by ~166 pts with half the advantage std of `λ=1.0` |
-| `λ = 1.00` (Monte Carlo) | `-1179.6 ± 18.8` | `0.20` | `0.92` | Nearly 3× advantage std vs `λ=0`; 1-epoch A2C only makes 80 updates in 80k steps (under-trained → motivates PPO reuse) |
+**First attempt (80 updates, 5 seeds) did not learn.** A random policy scores `-1237`; λ = 0 / 0.95 / 1 scored `-1363 / -1198 / -1180`. λ = 0 reported EV `0.93` against its own bootstrapped target, but `-2.40` against the discounted rewards actually collected up to step 200.
 
-![Module 02 GAE](figures/02_gae_a2c.png)
+![Module 02, first attempt](figures/02_gae_a2c.png)
+
+**Fixed setup** (`02_diagnostics.py`): 400 updates, 20 extra critic steps per batch, and bootstrapping at the 200-step time limit (it is a truncation, not a terminal state). Final 10-update mean, 5 seeds:
+
+| Setting | λ = 0 | λ = 0.95 | λ = 1 |
+|---|---:|---:|---:|
+| 80 updates (first attempt) | `-1363` | `-1198` | `-1180` |
+| 400 updates | `-1528` | `-1210` | `-1157` |
+| 400 + critic steps | `-1533` | `-1052` | `-1123` |
+| 400 + time-limit bootstrap | `-1564` | `-1037` | `-1019` |
+| **400 + both** | **`-1088`** | **`-927`** | **`-994`** |
+
+**20 seeds, both fixes**
+
+| | λ = 0 | λ = 0.95 | λ = 1 |
+|---|---:|---:|---:|
+| Final 10-update mean | `-1052 ± 90` | **`-918 ± 32`** | `-994 ± 20` |
+| Time within 30° of upright, updates 391–400 (random: 6%) | 16% | **26%** | 22% |
+| Episodes with ≥ 3 net turns, updates 31–40 | **82%** | 29% | 31% |
+
+- 0.95 vs 1: `+76` (bootstrap 95% CI `[64, 87]`), 20/20 wins. 0.95 vs 0: `+134`, CI `[89, 177]`, 17/20 wins. All beat random; **none balances the pole reliably**. These results are for this task and setup only.
+- **Bias–variance, measured on gradients** (60 snapshots from 15 runs; same policy, critic and rollouts, only λ changes; reference = rollouts continued for 500 extra steps, so no critic in the return):
+
+| Mean cosine | λ = 0 | λ = 0.95 | λ = 1 |
+|---|---:|---:|---:|
+| Agreement between 5-episode batches (noise) | **`0.54`** | `0.19` | `0.09` |
+| 400-batch average vs. reference (bias) | `0.19` | `0.82` | **`0.89`** |
+| Single batch vs. reference (net) | `0.11` | **`0.34`** | `0.24` |
+
+  0.95 beats 1 on the single-batch measure in 53/60 snapshots, but beats 0 in only 34/60. λ = 0 is polarised: on average its single-batch gradient points away from the reference in 25/60 snapshots (0.95: none). The reference is itself noisy (mean split-half cosine 0.89); the ordering of the means is unchanged on the 52 snapshots above 0.8. This fits the scores but does not prove the cause.
 
 ### Module 03 · PPO Clip vs No-Clip (`CartPole-v1`, 50k steps, `K = 10` epochs, 5 seeds) + CleanRL Check
 
