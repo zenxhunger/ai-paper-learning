@@ -79,6 +79,15 @@ def a2c_update(params, opt_state, obs, actions, advantages, returns, lr):
     return new_params, new_opt, loss, gnorm
 
 
+@jax.jit
+def critic_update(critic, opt_state, obs, returns, lr):
+    def loss_fn(p):
+        return 0.5 * jnp.mean((mlp_forward(p, obs).squeeze(-1) - returns) ** 2)
+
+    new_critic, new_opt, _ = adam_update(critic, jax.grad(loss_fn)(critic), opt_state, lr=lr, max_grad_norm=0.5)
+    return new_critic, new_opt
+
+
 def run_single_seed(
     seed: int,
     gae_lambda: float,
@@ -86,7 +95,16 @@ def run_single_seed(
     rollout_len: int = 1000,
     gamma: float = 0.99,
     lr: float = 3e-3,
+    extra_critic_steps: int = 0,
+    bootstrap_timeout: bool = False,
+    recorder=None,
 ) -> dict:
+    """Defaults reproduce the first 80k-step attempt.
+
+    extra_critic_steps: critic-only regression steps per batch, after the joint update.
+    bootstrap_timeout: Pendulum only ever ends on its 200-step time limit, so add gamma * V(s_200)
+        instead of treating the limit as a real terminal state.
+    """
     env = gym.make("Pendulum-v1")
     obs_rms = RunningMeanStd(shape=(3,))
     rew_scaler = RewardScaler(gamma=gamma)
@@ -95,13 +113,14 @@ def run_single_seed(
     key, init_key = jax.random.split(key)
     params = init_continuous_ac(init_key, obs_dim=3, act_dim=1)
     opt_state = init_adam(params)
+    critic_opt = init_adam(params["critic"])
 
     obs, _ = env.reset(seed=seed)
     obs_rms.update(obs)
 
     ep_ret_raw = 0.0
     completed_returns = []
-    eval_steps, eval_returns, ev_hist, adv_std_hist = [], [], [], []
+    eval_steps, eval_returns, ev_hist, adv_std_hist, real_ev_hist = [], [], [], [], []
 
     rng = np.random.default_rng(seed)
     num_updates = total_steps // rollout_len
@@ -113,8 +132,12 @@ def run_single_seed(
         b_rew = np.zeros((rollout_len,), dtype=np.float32)
         b_done = np.zeros((rollout_len,), dtype=np.float32)
         b_val = np.zeros((rollout_len,), dtype=np.float32)
+        real_rew = np.zeros((rollout_len,), dtype=np.float32)
+        raw_rew = np.zeros((rollout_len,), dtype=np.float32)
+        b_theta = np.zeros((rollout_len,), dtype=np.float32)
 
         for t in range(rollout_len):
+            b_theta[t] = env.unwrapped.state[0]
             norm_obs = obs_rms.normalize(obs)
             mean_np = mlp_forward_np(np_params["actor"], norm_obs)
             act_np = (mean_np + std_np * rng.standard_normal(mean_np.shape)).astype(np.float32)
@@ -125,7 +148,10 @@ def run_single_seed(
 
             b_obs[t] = norm_obs
             b_act[t] = act_np
-            b_rew[t] = rew_scaler.scale(float(rew), done)
+            b_rew[t] = real_rew[t] = rew_scaler.scale(float(rew), done)
+            raw_rew[t] = float(rew)
+            if truncated and bootstrap_timeout:
+                b_rew[t] += gamma * float(mlp_forward_np(np_params["critic"], obs_rms.normalize(next_obs))[0])
             b_done[t] = float(done)
             b_val[t] = val
             ep_ret_raw += float(rew)
@@ -156,12 +182,24 @@ def run_single_seed(
         params, opt_state, _, _ = a2c_update(
             params, opt_state, jnp.asarray(b_obs), jnp.asarray(b_act), adv, ret, cur_lr
         )
+        for _ in range(extra_critic_steps):
+            critic, critic_opt = critic_update(params["critic"], critic_opt, jnp.asarray(b_obs), ret, cur_lr)
+            params = {**params, "critic": critic}
 
         ev = explained_variance(b_val, np.asarray(ret))
         eval_steps.append(upd * rollout_len)
         eval_returns.append(float(np.mean(completed_returns[-5:])) if completed_returns else -1600.0)
         ev_hist.append(ev)
         adv_std_hist.append(float(np.std(np.asarray(adv))))
+        # Same critic, scored on rewards actually collected before the time limit (no critic in the target).
+        real_ret = np.zeros(rollout_len)
+        running = 0.0
+        for t in reversed(range(rollout_len)):
+            running = real_rew[t] + gamma * (1.0 - b_done[t]) * running
+            real_ret[t] = running
+        real_ev_hist.append(explained_variance(b_val, real_ret))
+        if recorder is not None:
+            recorder(upd, np_params, obs_rms, rew_scaler, b_theta.reshape(-1, 200), raw_rew.reshape(-1, 200))
 
     env.close()
     return {
@@ -170,6 +208,7 @@ def run_single_seed(
         "mean_return": eval_returns,
         "explained_variance": ev_hist,
         "adv_std": adv_std_hist,
+        "real_explained_variance": real_ev_hist,
         "final_10_mean": float(np.mean(eval_returns[-10:])),
         "final_ev": float(np.mean(ev_hist[-10:])),
     }
