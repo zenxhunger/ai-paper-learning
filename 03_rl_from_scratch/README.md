@@ -19,6 +19,8 @@ python3.12 -m venv .venv
 
 # Module 01: REINFORCE (CartPole-v1, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 01_reinforce.py --all
+JAX_PLATFORMS=cpu .venv/bin/python 01_diagnostics.py       # 20 seeds, failure modes, gradient direction (~5 min)
+JAX_PLATFORMS=cpu .venv/bin/python render_exp01_story.py   # article replay + 3 figures (macOS font: Hiragino Sans GB)
 
 # Module 02: Actor-Critic + GAE lambda sweep (Pendulum-v1, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
@@ -40,10 +42,17 @@ JAX_PLATFORMS=cpu .venv/bin/python 04_details_and_seeds.py --only all
 | Setting | Final 20-Update Mean | Median `grad_norm` | Max `grad_norm` | Key Observation |
 |---|---:|---:|---:|---|
 | `γ = 1.0`, no baseline | `458.9 ± 50.6` | `10.10` | `48.27` | Reaches 500 under Adam, then kicks itself off (seed 4 drops to `367.1`) |
-| `γ = 0.99`, no baseline | **`333.8 ± 119.8`** | `3.85` | `13.04` | **Counter-intuitive drop**: discounting compresses bad (`+78`) and good (`+99`) returns too close while all remain positive |
-| `γ = 0.99`, + mean baseline | **`483.6 ± 21.5`** | **`1.51`** | **`5.81`** | Subtracting mean flips bad trajectories negative; highest score & lowest variance |
+| `γ = 0.99`, no baseline | **`333.8 ± 119.8`** | `3.85` | `13.04` | No gain from discounting alone; 51% of episodes in updates 61–120 leave the track |
+| `γ = 0.99`, + mean baseline | **`483.6 ± 21.5`** | **`1.51`** | **`5.81`** | Beats discount-only in 5/5 seeds here and 17/20 in the re-check |
 
 ![Module 01 REINFORCE](figures/01_reinforce.png)
+
+**Diagnostics (`01_diagnostics.py`)**
+
+- **20-seed re-check** (final 20 updates): `413.9 / 371.1 / 479.7` (γ=1 / γ=0.99 / γ=0.99 + baseline). Baseline beats discount-only by `108.5` (bootstrap 95% CI `[57, 164]`). The γ=1 vs γ=0.99 gap shrinks to `42.8`, CI `[-19, 108]`: **not resolved**. Baseline vs γ=1 is `65.7`, CI `[6, 130]`, but only 10/20 wins; it comes from a few low-scoring γ=1 seeds.
+- **Grad norm is not a noise measure.** Late-training medians are `15.1 / 4.8 / 1.3`, but grad norm ÷ RMS weight is about `0.06` in all three groups. Most of the gap is the scale of the weights, which Adam largely normalizes: red's gradient is 11× green's, its parameter step 1.8×.
+- **Direction agreement** (same policies and rollouts, three weightings; mean cosine between gradients of independent 5-episode batches; 45 policy snapshots): `0.08 / 0.05 / 0.16`. Discounting alone does not make the direction more consistent; subtracting the mean does (higher than discount-only in 33/45 snapshots).
+- These results fit together but do not prove that direction inconsistency causes the off-track failures.
 
 ### Module 02 · Actor-Critic + GAE (`Pendulum-v1`, 80k steps, 1-epoch A2C, 5 seeds)
 

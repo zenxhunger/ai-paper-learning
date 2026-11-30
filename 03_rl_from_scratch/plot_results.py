@@ -65,11 +65,11 @@ def make_fig1_reinforce() -> None:
         plot_mean_std(ax2, xs, [r["grad_norm"] for r in runs], label, col)
 
     style_ax(ax1, "01 · CartPole-v1 Return (5 seeds)", "Policy Update", "Batch Mean Return")
-    style_ax(ax2, "01 · Gradient Norm Noise (Log Scale)", "Policy Update", "Global Grad L2 Norm")
+    style_ax(ax2, "01 · Gradient Norm (Log Scale)", "Policy Update", "Global Grad L2 Norm")
     ax2.set_yscale("log")
     ax1.legend(facecolor=PANEL, edgecolor=GRID, labelcolor=TEXT, fontsize=9, frameon=True)
     ax2.legend(facecolor=PANEL, edgecolor=GRID, labelcolor=TEXT, fontsize=9, frameon=True)
-    fig.suptitle("Module 01 (Pure JAX): REINFORCE — Discount & Baseline Variance Reduction", color=TEXT, fontsize=13, fontweight="bold")
+    fig.suptitle("Module 01 (Pure JAX): REINFORCE — Discount & Baseline", color=TEXT, fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(FIGS / "01_reinforce.png", dpi=180, facecolor=BG)
     plt.close(fig)
