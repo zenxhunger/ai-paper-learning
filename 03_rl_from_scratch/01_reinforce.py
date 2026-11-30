@@ -3,7 +3,7 @@
 
 Verifies Concepts 1-4 on CartPole-v1 across 5 random seeds:
   1. gamma=1.0, no baseline  (raw Monte Carlo -> high variance, huge grad norm)
-  2. gamma=0.99, no baseline (discount factor cuts distant noise)
+  2. gamma=0.99, no baseline (shrinks weights; direction agreement is measured in 01_diagnostics.py)
   3. gamma=0.99, with batch mean baseline (unbiased variance reduction)
 """
 from __future__ import annotations
@@ -69,6 +69,7 @@ def run_single_seed(
     episodes_per_batch: int = 5,
     lr: float = 3e-3,
     final_actor: list | None = None,
+    recorder=None,
 ) -> dict:
     env = gym.make("CartPole-v1")
     key = jax.random.PRNGKey(seed)
@@ -86,6 +87,7 @@ def run_single_seed(
         np_params = to_numpy_tree(params)
         batch_obs, batch_act, batch_ret = [], [], []
         batch_ep_scores = []
+        batch_ep_states = []
 
         for ep in range(episodes_per_batch):
             obs, _ = env.reset(seed=seed * 10000 + upd * episodes_per_batch + ep)
@@ -107,6 +109,7 @@ def run_single_seed(
             batch_act.append(np.asarray(ep_act, dtype=np.int32))
             batch_ret.append(discounted_returns(ep_rew, gamma))
             batch_ep_scores.append(sum(ep_rew))
+            batch_ep_states.append((np.asarray(ep_obs + [obs], dtype=np.float32), bool(terminated)))
 
         raw_obs = np.concatenate(batch_obs, axis=0)
         raw_act = np.concatenate(batch_act, axis=0)
@@ -129,6 +132,7 @@ def run_single_seed(
         pad_w[:n] = weights
         pad_mask[:n] = 1.0
 
+        prev_params = params
         params, opt_state, _, gnorm = reinforce_step(
             params,
             opt_state,
@@ -141,6 +145,8 @@ def run_single_seed(
         ep_returns_history.append(float(np.mean(batch_ep_scores)))
         grad_norms.append(float(gnorm))
         steps_history.append(total_steps)
+        if recorder is not None:
+            recorder(upd + 1, prev_params, params, weights, batch_ep_states)
 
     env.close()
     if final_actor is not None:
