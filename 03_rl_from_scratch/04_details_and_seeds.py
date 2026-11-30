@@ -131,7 +131,12 @@ def run_pendulum_ppo(
     gae_lambda: float = 0.95,
     lr: float = 1e-3,
     clip_eps: float = 0.2,
+    bootstrap_timeout: bool = False,
 ) -> dict:
+    """bootstrap_timeout: add gamma * V(s_200) at the 200-step limit, which is not a real terminal state.
+
+    The default keeps the first published results reproducible.
+    """
     env = gym.make("Pendulum-v1")
     obs_rms = RunningMeanStd(shape=(3,))
     rew_scaler = RewardScaler(gamma=gamma)
@@ -177,6 +182,9 @@ def run_pendulum_ppo(
             b_act[t] = act_np
             b_logp[t] = logp
             b_rew[t] = rew_scaler.scale(float(rew), done) if use_obs_rew_norm else float(rew)
+            if truncated and bootstrap_timeout:
+                end_in = obs_rms.normalize(next_obs) if use_obs_rew_norm else next_obs.astype(np.float32)
+                b_rew[t] += gamma * float(mlp_forward_np(np_params["critic"], end_in)[0])
             b_done[t] = float(done)
             b_val[t] = val
             ep_ret_raw += float(rew)

@@ -33,6 +33,7 @@ JAX_PLATFORMS=cpu .venv/bin/python 03_ppo_clip.py --all
 
 # Module 04: 37-Details Ablation (Pendulum-v1), 10-Seed Fork & CleanRL PyTorch Check
 JAX_PLATFORMS=cpu .venv/bin/python 04_details_and_seeds.py --only all
+JAX_PLATFORMS=cpu .venv/bin/python 05_seed_splits.py         # one program, 10 seeds, all 126 ways to split them (~1 min)
 
 # Generate all 4 figures
 .venv/bin/python plot_results.py --only all
@@ -109,14 +110,25 @@ JAX_PLATFORMS=cpu .venv/bin/python 04_details_and_seeds.py --only all
 
 | Setting | Final 10-Update Mean (5s) | Median `grad_norm` | Key Observation |
 |---|---:|---:|---|
-| `full_ppo` (all details on) | **`-1057.3 ± 92.3`** | `0.46` | Clean steady climb (80k is early ramp; full solve ~200k–300k) |
+| `full_ppo` (all details on) | **`-1057.3 ± 92.3`** | `0.46` | Clean steady climb |
 | `default_init` (no orthogonal `0.01`) | `-1067.0 ± 115.9` | `0.64` | Slightly noisier variance in early ramp |
 | `no_grad_clip_advnorm` | `-1097.6 ± 43.8` | `0.21` | Slower progress without advantage normalization |
 | **`no_obs_rew_norm`** | **`-1171.9 ± 85.7`** | **`195.34`** | **425× gradient explosion** on raw `[-1600, 0]` rewards; stalls flat |
 
-- **10-Seed Fork (identical `full_ppo` on seeds `0..9`)**: Best 5 seeds mean = **`-964.9`** vs worst 5 seeds mean = **`-1138.3`** (**Welch `t = 3.34, p = 0.0146`**); unbiased even-vs-odd split gives `p = 0.6740`.
+> **These Module 04 results are superseded and will be rerun.** The script treated Pendulum's 200-step time limit as a real terminal state. Bootstrapping `gamma * V(s_200)` there (`bootstrap_timeout=True`), with nothing else changed, moves `full_ppo` from `-1051.6` to `-203.2` (10 seeds, same 80k steps), so "full solve needs 200k–300k steps" was wrong. Module 03 also merges `truncated` into `done` (CartPole's 500-step limit); its effect has not been measured yet.
 
 ![Module 04 Details & Seeds](figures/04_details_and_seeds.png)
+
+
+### Seed selection · one program, two "different" groups (`05_seed_splits.py`)
+
+Full PPO with the time limit bootstrapped, seeds 0–9, identical code and settings: mean `-203.2`, std `38.0`.
+
+- Ranking the scores first and comparing the best five with the worst five gives `-176.8` vs `-229.6`, Welch `p = 0.038`. It is the **only one of the 126 possible splits** below 0.05 (median `p = 0.45`).
+- 20,000 simulations of ten draws from one normal distribution: groups fixed in advance reach `p < 0.05` in **4%** of cases; best five vs worst five in **98%**. Choosing groups after seeing the scores produces "significance" almost every time.
+- The original setup (before the time-limit fix) gave `p = 0.0146` for best vs worst, with 7 of 126 splits below 0.05.
+
+![Seed splits](figures/seed_splits.png)
 
 ## Two Real JAX Engineering Lessons Hit During This Build
 
