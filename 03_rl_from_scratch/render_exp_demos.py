@@ -5,6 +5,7 @@ showing how the actual trained policies behave in CartPole-v1 / Pendulum-v1.
 from __future__ import annotations
 
 import importlib.util
+import json
 import io
 from pathlib import Path
 import time
@@ -57,7 +58,7 @@ def render_cartpole_panels(
     policies: list[tuple[str, str, list]],
     suptitle: str,
     out_path: Path,
-    n_frames: int = 160,
+    n_frames: int | None = 160,
     eval_seed: int = 101,
 ) -> list[float]:
     """policies: list of (label, color, actor_np_layers)."""
@@ -66,39 +67,40 @@ def render_cartpole_panels(
     for label, color, actor in policies:
         env = gym.make("CartPole-v1")
         obs, _ = env.reset(seed=eval_seed)
-        score, falls, first_ep = 0.0, 0, None
-        states = []
-        for _ in range(n_frames):
-            states.append((float(obs[0]), float(obs[2]), score, falls))
+        score, falls = 0.0, 0
+        states = [(float(obs[0]), float(obs[2]), score, falls)]
+        first_score = None
+        while True:
             act = int(np.argmax(mlp_forward_np(actor, np.asarray(obs, dtype=np.float32))))
-            obs, r, term, trunc, _ = env.step(act)
-            score += float(r)
-            if term or trunc:
-                if first_ep is None:
-                    first_ep = score
+            obs, reward, terminated, truncated, _ = env.step(act)
+            score += float(reward)
+            done = terminated or truncated
+            if done and first_score is None:
+                first_score = score
+            if done and n_frames is not None:
                 falls += 1
-                score = 0.0
                 obs, _ = env.reset(seed=eval_seed + falls)
-        # Full deterministic episode score
-        obs, _ = env.reset(seed=eval_seed)
-        tot, done = 0.0, False
-        while not done:
-            act = int(np.argmax(mlp_forward_np(actor, np.asarray(obs, dtype=np.float32))))
-            obs, r, term, trunc, _ = env.step(act)
-            tot += float(r)
-            done = term or trunc
+                score = 0.0
+            states.append((float(obs[0]), float(obs[2]), score, falls))
+            if first_score is not None and (n_frames is None or len(states) >= n_frames):
+                break
         env.close()
-        trajs.append((label, color, states, tot))
-        full_scores.append(tot)
+        trajs.append((label, color, states, first_score))
+        full_scores.append(first_score)
 
     k = len(trajs)
     fig, axes = plt.subplots(1, k, figsize=(3.9 * k, 3.2), dpi=95, facecolor=BG)
     if k == 1:
         axes = [axes]
     pil_frames = []
-    for idx in range(0, n_frames, 2):
+    if n_frames is None:
+        ends = [len(states) - 1 for _, _, states, _ in trajs]
+        indices = sorted(set(range(0, max(ends) + 1, 2)).union(ends))
+    else:
+        indices = range(0, n_frames, 2)
+    for idx in indices:
         for ax, (label, color, states, tot) in zip(axes, trajs):
-            x, th, sc, fl = states[idx]
+            x, th, sc, fl = states[min(idx, len(states) - 1)]
             ax.clear()
             ax.set_facecolor(PANEL)
             ax.set_xlim(-2.6, 2.6)
@@ -114,6 +116,8 @@ def render_cartpole_panels(
             ax.add_patch(Circle((x, 0.22), 0.055, facecolor=TEXT, zorder=5))
             ax.set_title(label, color=color, fontsize=10, fontweight="bold", pad=6)
             sub = f"Score: {int(sc):3d} (falls:{fl})" if fl > 0 else f"Score: {int(sc):3d} / 500"
+            if n_frames is None and idx >= len(states) - 1:
+                sub += "  FULL SCORE" if sc == 500 else "  ENDED"
             ax.text(0.03, 0.89, sub, transform=ax.transAxes, color=TEXT, fontsize=8.8, family="monospace")
         fig.suptitle(suptitle, color=TEXT, fontsize=11, fontweight="bold", y=0.98)
         fig.tight_layout(rect=[0, 0, 1, 0.93])
@@ -123,7 +127,7 @@ def render_cartpole_panels(
         pil_frames.append(Image.open(buf).convert("P", palette=Image.ADAPTIVE))
     plt.close(fig)
 
-    pil_frames[0].save(out_path, save_all=True, append_images=pil_frames[1:], duration=45, loop=0, optimize=True)
+    pil_frames[0].save(out_path, save_all=True, append_images=pil_frames[1:], duration=([45] * (len(pil_frames) - 1) + [1500] if n_frames is None else 45), loop=0, optimize=True)
     return full_scores
 
 
@@ -193,37 +197,14 @@ def render_pendulum_panels(
 
 def train_exp01(gamma: float, use_baseline: bool, seed: int = 4):
     m1 = _load("01_reinforce.py")
-    env = gym.make("CartPole-v1")
-    key = jax.random.PRNGKey(seed)
-    key, init_key = jax.random.split(key)
-    params = init_mlp(init_key, [4, 64, 64, 2], orthogonal=True, out_scale=0.01)
-    opt_state = init_adam(params)
-    rng = np.random.default_rng(seed)
-    for upd in range(120):
-        np_p = to_numpy_tree(params)
-        b_obs, b_act, b_ret = [], [], []
-        for ep in range(5):
-            obs, _ = env.reset(seed=seed * 10000 + upd * 5 + ep)
-            eo, ea, er, done = [], [], [], False
-            while not done:
-                logits = mlp_forward_np(np_p, np.asarray(obs, dtype=np.float32))
-                probs = np.exp(logits - np.max(logits)); probs /= probs.sum()
-                act = int(rng.choice(2, p=probs))
-                next_obs, rew, term, trunc, _ = env.step(act)
-                done = term or trunc
-                eo.append(obs); ea.append(act); er.append(float(rew)); obs = next_obs
-            b_obs.append(np.asarray(eo, dtype=np.float32))
-            b_act.append(np.asarray(ea, dtype=np.int32))
-            b_ret.append(m1.discounted_returns(er, gamma))
-        raw_obs = np.concatenate(b_obs, 0); raw_act = np.concatenate(b_act, 0); ret_arr = np.concatenate(b_ret, 0)
-        w = ret_arr - float(np.mean(ret_arr)) if use_baseline else ret_arr
-        n = raw_obs.shape[0]; max_len = 2500
-        po = np.zeros((max_len, 4), np.float32); pa = np.zeros((max_len,), np.int32)
-        pw = np.zeros((max_len,), np.float32); pm = np.zeros((max_len,), np.float32)
-        po[:n] = raw_obs; pa[:n] = raw_act; pw[:n] = w; pm[:n] = 1.0
-        params, opt_state, _, _ = m1.reinforce_step(params, opt_state, jnp.asarray(po), jnp.asarray(pa), jnp.asarray(pw), jnp.asarray(pm), 3e-3)
-    env.close()
-    return to_numpy_tree(params)
+    actor = []
+    run = m1.run_single_seed(seed, gamma, use_baseline, final_actor=actor)
+    results = json.loads((m1.RUNS_DIR / "results.json").read_text())
+    group = next(g for g in results.values() if g["gamma"] == gamma and g["use_baseline"] == use_baseline)
+    reference = next(r for r in group["runs"] if r["seed"] == seed)
+    for metric in ("steps", "mean_return", "grad_norm"):
+        np.testing.assert_array_equal(run[metric], reference[metric])
+    return actor
 
 
 def train_exp02(gae_lambda: float, seed: int = 0):
@@ -345,6 +326,7 @@ def main() -> None:
         [("γ=1.0, No Baseline", RED, p1a), ("γ=0.99, No Baseline", GOLD, p1b), ("γ=0.99, + Baseline", MINT, p1c)],
         "Exp 01 · REINFORCE Final Policies (CartPole-v1, seed 4)",
         FIGS / "demo_exp01_reinforce.gif",
+        n_frames=None,
     )
     print(f"Exp 01 GIF ({(FIGS / 'demo_exp01_reinforce.gif').stat().st_size/1024:.0f} KB) | scores={s1}")
 

@@ -68,6 +68,7 @@ def run_single_seed(
     num_updates: int = 120,
     episodes_per_batch: int = 5,
     lr: float = 3e-3,
+    final_actor: list | None = None,
 ) -> dict:
     env = gym.make("CartPole-v1")
     key = jax.random.PRNGKey(seed)
@@ -142,6 +143,8 @@ def run_single_seed(
         steps_history.append(total_steps)
 
     env.close()
+    if final_actor is not None:
+        final_actor.extend(to_numpy_tree(params))
     return {
         "seed": seed,
         "updates": list(range(1, num_updates + 1)),
