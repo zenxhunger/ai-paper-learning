@@ -22,6 +22,7 @@ JAX_PLATFORMS=cpu .venv/bin/python 01_reinforce.py --all
 JAX_PLATFORMS=cpu .venv/bin/python 01_diagnostics.py       # 20 seeds, failure modes, gradient direction (~5 min)
 JAX_PLATFORMS=cpu .venv/bin/python render_exp01_story.py   # article close-up, full replay + 4 figures (macOS font: Hiragino Sans GB)
 JAX_PLATFORMS=cpu .venv/bin/python export_exp01_web.py <dir>  # all 120 rounds of seed 4 for the interactive web figures
+JAX_PLATFORMS=cpu .venv/bin/python 06_fork_yellow.py --reps 30  # fork seed 4's yellow run at rounds 59 / 61: control vs baseline vs time-limit fix (~6 min)
 
 # Module 02: Actor-Critic + GAE lambda sweep (Pendulum-v1, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
@@ -58,6 +59,24 @@ JAX_PLATFORMS=cpu .venv/bin/python 05_seed_splits.py         # one program, 10 s
 - **Grad norm is not a noise measure.** Late-training medians are `15.1 / 4.8 / 1.3`, but grad norm ÷ RMS weight is about `0.06` in all three groups. Most of the gap is the scale of the weights, which Adam largely normalizes: red's gradient is 11× green's, its parameter step 1.8×.
 - **Direction agreement** (same policies and rollouts, three weightings; mean cosine between gradients of independent 5-episode batches; 45 policy snapshots): `0.08 / 0.05 / 0.16`. Discounting alone does not make the direction more consistent; subtracting the mean does (higher than discount-only in 33/45 snapshots).
 - These results fit together but do not prove that direction inconsistency causes the off-track failures.
+
+**Why seed 4's yellow car collapses after round 59 (`06_fork_yellow.py`, 2026-12-02)**
+
+Seed 4, γ=0.99 without a baseline, reaches 500 in rounds 54–58, then from round 60 on almost every episode leaves the track on the left (final-20 mean `140`). The run is replayed exactly up to a fork round, then continued to round 120 with the same parameters and Adam state, 30 replicates per arm (replicate 0 = the original random stream and reproduces the logged run; replicates 1–29 use fresh action-sampling streams shared across arms, so the comparison is paired).
+
+| Fork | Arm | Final-20 mean / median | Replicates < 250 | Full / pole / track, last 20 rounds |
+|---|---|---:|---:|---|
+| round 59 (before the collapse) | yellow, unchanged | `413.7 / 472.0` | 3/30 | `59 / 16 / 24%` |
+| | + batch-mean baseline | `467.0 / 496.4` | 2/30 | `83 / 8 / 9%` |
+| | time-limit fix | `370.3 / 408.9` | 7/30 | `46 / 9 / 45%` |
+| round 61 (already collapsed) | yellow, unchanged | `364.0 / 433.3` | 8/30 | `48 / 12 / 40%` |
+| | + batch-mean baseline | `427.9 / 494.8` | 6/30 | `70 / 5 / 25%` |
+| | time-limit fix | `355.9 / 396.3` | 9/30 | `46 / 17 / 37%` |
+
+- **The collapse is mostly the random draw.** From the same round-59 parameters, the original stream is the worst of 30 continuations; 29/30 reach a 450+ round again. Even from the collapsed round-61 state, 23/30 yellow replicates recover to a 450+ round without any change.
+- **The left drift is in the parameters.** At fork 59 all 733 yellow off-track episodes leave on the left.
+- **The baseline helps, but 30 replicates do not settle by how much.** Paired difference at fork 59: `+53.3`, 95% CI `[+4, +102]`, 19 better / 9 worse; without the largest pair (the original stream, `+358`) it is `+42.8`, CI `[-4, +89]`. At fork 61: `+63.9`, CI `[-11, +139]`. The clearer effect is fewer off-track episodes (`24% → 9%`, `40% → 25%`).
+- **Treating the 500-step limit as the end is not the cause.** Adding `γ^(T−t)·100` to returns of truncated episodes is no better than the control (`−43.3`, CI `[−110, +24]`; `−8.1`, CI `[−39, +25]`) and leaves the track more often.
 
 ### Module 02 · Actor-Critic + GAE (`Pendulum-v1`)
 
