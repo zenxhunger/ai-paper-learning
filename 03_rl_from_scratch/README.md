@@ -62,7 +62,7 @@ JAX_PLATFORMS=cpu .venv/bin/python 05_seed_splits.py         # one program, 10 s
 
 **Why seed 4's yellow car collapses after round 59 (`06_fork_yellow.py`, 2026-12-02)**
 
-Seed 4, γ=0.99 without a baseline, reaches 500 in rounds 54–58, then from round 60 on almost every episode leaves the track on the left (final-20 mean `140`). The run is replayed exactly up to a fork round, then continued to round 120 with the same parameters and Adam state, 30 replicates per arm (replicate 0 = the original random stream and reproduces the logged run; replicates 1–29 use fresh action-sampling streams shared across arms, so the comparison is paired).
+Seed 4, γ=0.99 without a baseline, climbs from a 355–447 average in rounds 54–57 to all five episodes at 500 in round 58 (454 in round 59, with two off-track episodes), then from round 60 on almost every episode leaves the track on the left (final-20 mean `140`). The run is replayed exactly up to a fork round, then continued to round 120 with the same parameters and Adam state, 30 replicates per arm (replicate 0 = the original random stream and reproduces the logged run; replicates 1–29 use fresh action-sampling streams shared across arms, so the comparison is paired).
 
 | Fork | Arm | Final-20 mean / median | Replicates < 250 | Full / pole / track, last 20 rounds |
 |---|---|---:|---:|---|
@@ -74,7 +74,7 @@ Seed 4, γ=0.99 without a baseline, reaches 500 in rounds 54–58, then from rou
 | | time-limit fix | `355.9 / 396.3` | 9/30 | `46 / 17 / 37%` |
 
 - **The collapse is mostly the random draw.** From the same round-59 parameters, the original stream is the worst of 30 continuations; 29/30 reach a 450+ round again. Even from the collapsed round-61 state, 23/30 yellow replicates recover to a 450+ round without any change.
-- **The left drift is in the parameters.** At fork 59 all 733 yellow off-track episodes leave on the left.
+- **The left drift is in the parameters.** At fork 59 all 733 yellow off-track episodes in the last 20 rounds (101–120) leave on the left (3,560 of 3,592 over all rounds).
 - **The baseline helps, but 30 replicates do not settle by how much.** Paired difference at fork 59: `+53.3`, 95% CI `[+4, +102]`, 19 better / 9 worse; without the largest pair (the original stream, `+358`) it is `+42.8`, CI `[-4, +89]`. At fork 61: `+63.9`, CI `[-11, +139]`. The clearer effect is fewer off-track episodes (`24% → 9%`, `40% → 25%`).
 - **Treating the 500-step limit as the end is not the cause.** Adding `γ^(T−t)·100` to returns of truncated episodes is no better than the control (`−43.3`, CI `[−110, +24]`; `−8.1`, CI `[−39, +25]`) and leaves the track more often.
 
