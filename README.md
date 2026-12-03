@@ -21,6 +21,7 @@ For every module:
 | 01 | Transformer / Attention | [Attention Is All You Need (Vaswani et al. 2017)](https://arxiv.org/abs/1706.03762) | in progress |
 | 02 | Model merging | [Model Soups](https://arxiv.org/abs/2203.05482), [Task Arithmetic](https://arxiv.org/abs/2212.04089), [TIES](https://arxiv.org/abs/2306.01708), [DARE](https://arxiv.org/abs/2311.03099) | done |
 | 03 | RL from scratch (JAX) | [REINFORCE](https://link.springer.com/article/10.1007/BF00992696), [GAE](https://arxiv.org/abs/1506.02438), [PPO](https://arxiv.org/abs/1707.06347), [37 Details](https://iclr-blog-track.github.io/2022/03/25/ppo-implementation-details/) | done |
+| 04 | Agent safety（HF 入侵复盘 + 前沿实验室安全策略） | [OpenAI incident report](https://openai.com/index/hugging-face-incident-and-the-road-ahead/), [HF timeline](https://huggingface.co/blog/agent-intrusion-technical-timeline), [METR/Redwood](https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/) | research（笔记见 `04_agent_safety/research.md`） |
 
 ## Layout
 
