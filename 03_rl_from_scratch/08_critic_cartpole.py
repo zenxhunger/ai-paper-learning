@@ -86,7 +86,8 @@ def outcome(obs_last: np.ndarray, terminated: bool) -> str:
 
 def run_single_seed(seed: int, lam: float, num_updates: int = 120, episodes_per_batch: int = 5,
                     lr: float = 3e-3, critic_lr: float = 1e-3, extra_critic_steps: int = 20,
-                    bootstrap_timeout: bool = True) -> dict:
+                    bootstrap_timeout: bool = True, snapshots: dict | None = None) -> dict:
+    """snapshots: {round: None} to fill with (actor, critic) as numpy trees at the start of that round."""
     env = gym.make("CartPole-v1")
     key = jax.random.PRNGKey(seed)
     key, init_key = jax.random.split(key)  # identical to module 01, so the actor starts the same
@@ -99,6 +100,8 @@ def run_single_seed(seed: int, lam: float, num_updates: int = 120, episodes_per_
     hist = {"mean_return": [], "grad_norm": [], "ev_target": [], "ev_actual": [], "outcomes": []}
     for upd in range(num_updates):
         np_actor, np_critic = to_numpy_tree(actor), to_numpy_tree(critic)
+        if snapshots is not None and upd + 1 in snapshots:
+            snapshots[upd + 1] = (np_actor, np_critic)
         obs_l, act_l, adv_l, tgt_l, val_l, actual_l, scores, ends = [], [], [], [], [], [], [], []
         for ep in range(episodes_per_batch):
             obs, _ = env.reset(seed=seed * 10000 + upd * episodes_per_batch + ep)

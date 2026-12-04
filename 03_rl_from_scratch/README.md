@@ -29,6 +29,11 @@ JAX_PLATFORMS=cpu .venv/bin/python 02_gae_a2c.py --all
 JAX_PLATFORMS=cpu .venv/bin/python 02_diagnostics.py       # fixed setup, 20 seeds, ablation, gradient directions (~20 min)
 JAX_PLATFORMS=cpu .venv/bin/python render_exp02_story.py   # article replay + 3 figures
 
+# Module 08: Critic + GAE on the car (CartPole-v1, the green car with b -> V(s), 20 seeds)
+JAX_PLATFORMS=cpu .venv/bin/python 08_critic_cartpole.py --seeds $(seq 0 19)                  # lambda 0 / 0.95 / 1 (~15 min)
+JAX_PLATFORMS=cpu .venv/bin/python 08_critic_cartpole.py --seeds $(seq 0 19) --lambdas 0.95 1 --no-bootstrap
+JAX_PLATFORMS=cpu .venv/bin/python 08_diagnostics.py       # update direction per lambda, 45 snapshots (~25 min)
+
 # Module 03: PPO Clip vs No-Clip (CartPole-v1, K=10 reuse epochs, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 03_ppo_clip.py --all
 
@@ -114,6 +119,30 @@ Seed 4, γ=0.99 without a baseline, climbs from a 355–447 average in rounds 54
 | Single batch vs. reference (net) | `0.11` | **`0.34`** | `0.24` |
 
   0.95 beats 1 on the single-batch measure in 53/60 snapshots, but beats 0 in only 34/60. λ = 0 is polarised: on average its single-batch gradient points away from the reference in 25/60 snapshots (0.95: none). The reference is itself noisy (mean split-half cosine 0.89); the ordering of the means is unchanged on the 52 snapshots above 0.8. This fits the scores but does not prove the cause.
+
+### Module 08 · Critic + GAE on the car (`CartPole-v1`, 20 seeds, 120 updates, same seeds and actor init as module 01)
+
+Changes one thing from the green car (γ = 0.99, minus the batch mean): the mean `b` becomes a critic `V(s)` and the weight is the GAE advantage. The 500-step limit bootstraps with `V` of the last state (only a real failure ends with 0). Critic: same MLP, own Adam `1e-3`, 21 full-batch steps per round, not tuned.
+
+| | AUC (mean steps, 120 rounds) | final 20 | late outcomes (full / pole / track %) |
+|---|---|---|---|
+| green car (module 01) | `354.5` | `479.7` | `80 / 7 / 13` |
+| λ = 0 | `167.4` | `224.4` | 14/20 seeds never learn stably |
+| λ = 0.95 | `362.2` | `497.8` | `93.8 / 3.0 / 3.2` |
+| λ = 1 | `379.3` | `499.8` | `99.1 / 0.6 / 0.3` |
+| λ = 1, no bootstrap | `369.5` | `487.9` | `88.5` full |
+
+- Paired AUC over 20 seeds (bootstrap 95% CI): λ=1 − green `+25 [6, 46]`, 17 wins; λ=0.95 − λ=1 `−17 [−27, −8.5]`; λ=1 bootstrap − no bootstrap `+9.8 [7, 13]`, 19 wins; λ=1 no bootstrap − green `+15 [−3.5, 36]`.
+- λ = 0 grades its own homework: explained variance in rounds 21–60 is `0.94` against its own target but `0.32` against the returns actually collected.
+- **Update direction** (`08_diagnostics.py`; 45 snapshots = seeds 0–4 × λ 0/0.95/1 runs × rounds 20/40/60; same actor, critic and episodes for all three weightings; gradients summed over steps, see the docstring; reference from 4,000 episodes played to 1,000 steps, split-half cosine `0.97`):
+
+| | λ = 0 | λ = 0.95 | λ = 1 |
+|---|---|---|---|
+| Agreement between 5-episode batches (noise) | **`0.58`** | `0.27` | `0.25` |
+| 400-batch average vs. reference (bias) | `0.30` | `0.82` | **`0.96`** |
+| Single batch vs. reference (net) | `0.20` | `0.42` | **`0.43`** |
+
+  On the car, 0.95 buys little stability over 1 and loses accuracy; λ = 0 points away from the reference in 12/45 snapshots (0.95: 2, 1: 0).
 
 ### Module 03 · PPO Clip vs No-Clip (`CartPole-v1`, 50k steps, `K = 10` epochs, 5 seeds) + CleanRL Check
 
