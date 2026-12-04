@@ -49,15 +49,17 @@ JAX_PLATFORMS=cpu .venv/bin/python 05_seed_splits.py         # one program, 10 s
 | `γ = 1.0`, no baseline | `458.9 ± 50.6` | `10.10` | `48.27` | Reaches 500 under Adam, then kicks itself off (seed 4 drops to `367.1`) |
 | `γ = 0.99`, no baseline | **`333.8 ± 119.8`** | `3.85` | `13.04` | No gain from discounting alone; 51% of episodes in updates 61–120 leave the track (36% on 20 seeds) |
 | `γ = 0.99`, + mean baseline | **`483.6 ± 21.5`** | **`1.51`** | **`5.81`** | Beats discount-only in 5/5 seeds here and 17/20 in the re-check |
+| `γ = 1.0`, + mean baseline (added 2026-12-04) | `483.8 ± 17.5` | `6.52` | `29.45` | Baseline without discount: completes the 2x2; best and most stable on 20 seeds |
 
 ![Module 01 REINFORCE](figures/01_reinforce.png)
 
 **Diagnostics (`01_diagnostics.py`)**
 
 - **20-seed re-check** (final 20 updates): `413.9 / 371.1 / 479.7` (γ=1 / γ=0.99 / γ=0.99 + baseline). Baseline beats discount-only by `108.5` (bootstrap 95% CI `[57, 164]`). The γ=1 vs γ=0.99 gap shrinks to `42.8`, CI `[-19, 108]`: **not resolved**. Baseline vs γ=1 is `65.7`, CI `[6, 130]`, but only 10/20 wins; it comes from a few low-scoring γ=1 seeds.
+- **Baseline vs discount, 2x2 on 20 seeds** (γ=1 + baseline added 2026-12-04): γ=1 + baseline `487.7`, every seed ≥ 457, seed SD `13` vs `120` for γ=1. The baseline helps either way: `+73.8` over γ=1, CI `[23, 131]`; `+108.5` over γ=0.99. Discounting does not: `−42.8` without a baseline, CI `[−108, 19]`; `−8.1` with one, CI `[−35, 10]`. The γ=1 gain comes from rescuing collapsed seeds (seed 9: `98 → 500`, seed 5: `141 → 489`); on seeds where γ=1 already reaches ~500, the baseline run is often slightly lower (462–500). Failure modes 61–120, 20 seeds: `80/7/13%`, same as γ=0.99 + baseline. Direction agreement of the γ=1 − mean weighting on the same 45 snapshots: `0.16`.
 - **Failure modes, updates 61–120** (full 500 / pole fell / left the track). 5 seeds: γ=1 `68/16/16%`, γ=0.99 `26/23/51%`, + baseline `87/8/6%`. 20 seeds: `59/13/29%`, `40/25/36%`, `80/6/13%`. Leaving the track is the discount-only group's most common *failure* on 20 seeds, not its most common outcome, and the other groups do it too. All 20 discount-only seeds left the track at least once; the top seed holds 13% of those episodes.
 - **Grad norm is not a noise measure.** Late-training medians are `15.1 / 4.8 / 1.3`, but grad norm ÷ RMS weight is about `0.06` in all three groups. Most of the gap is the scale of the weights, which Adam largely normalizes: red's gradient is 11× green's, its parameter step 1.8×.
-- **Direction agreement** (same policies and rollouts, three weightings; mean cosine between gradients of independent 5-episode batches; 45 policy snapshots): `0.08 / 0.05 / 0.16`. Discounting alone does not make the direction more consistent; subtracting the mean does (higher than discount-only in 33/45 snapshots).
+- **Direction agreement** (same policies and rollouts, three weightings of the original cars, plus γ=1 − mean in the 2x2 line above; mean cosine between gradients of independent 5-episode batches; 45 policy snapshots): `0.08 / 0.05 / 0.16`. Discounting alone does not make the direction more consistent; subtracting the mean does (higher than discount-only in 33/45 snapshots).
 - These results fit together but do not prove that direction inconsistency causes the off-track failures.
 
 **Why seed 4's yellow car collapses after round 59 (`06_fork_yellow.py`, 2026-12-02)**

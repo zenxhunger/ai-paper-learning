@@ -5,6 +5,7 @@ Verifies Concepts 1-4 on CartPole-v1 across 5 random seeds:
   1. gamma=1.0, no baseline  (raw Monte Carlo -> high variance, huge grad norm)
   2. gamma=0.99, no baseline (shrinks weights; direction agreement is measured in 01_diagnostics.py)
   3. gamma=0.99, with batch mean baseline (unbiased variance reduction)
+  4. gamma=1.0, with batch mean baseline (baseline only, no discount: completes the 2x2)
 """
 from __future__ import annotations
 
@@ -176,6 +177,7 @@ def main() -> None:
             ("gamma1.0_no_baseline", 1.0, False),
             ("gamma0.99_no_baseline", 0.99, False),
             ("gamma0.99_with_baseline", 0.99, True),
+            ("gamma1.0_with_baseline", 1.0, True),
         ]
     else:
         tag = f"gamma{args.gamma}_{'with' if args.baseline else 'no'}_baseline"

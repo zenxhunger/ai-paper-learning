@@ -2,13 +2,14 @@
 """Export the data behind the figures of the second Chinese article (rl-evidence) as one JSON file.
 
   curves     5-seed mean steps per round for each car (seeds 0-4), plus the final-20 means
-  seeds      final-20 mean steps of every seed (0-19) for each car
+  seeds      final-20 mean steps of every seed (0-19) for each of the four cars
   pairs      paired comparisons over 20 seeds: mean difference, 95% bootstrap CI, wins
   picks      the 5 seeds most favourable to yellow / red (07_cherry_pick.py) with paired t-test p values
-  outcomes   rounds 61-120, 20 seeds: how many episodes reached 500, dropped the pole, left the track
+  outcomes   rounds 61-120, 20 seeds, four cars: how many episodes reached 500, dropped the pole, left the track
   gradient   per round, median over 5 seeds: gradient norm, and gradient norm / RMS weight
 
-Cars are in the site's order: red (gamma=1), yellow (gamma=0.99), green (gamma=0.99 minus the batch mean).
+Cars are in the site's order: red (gamma=1), yellow (gamma=0.99), green (gamma=0.99 minus the batch mean),
+purple (gamma=1 minus the batch mean). Curves and gradient keep the first three, as the article shows them.
 Usage: .venv/bin/python export_evidence_web.py <output dir>
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ from scipy import stats
 
 ROOT = Path(__file__).resolve().parent
 KEYS = ("gamma1.0_no_baseline", "gamma0.99_no_baseline", "gamma0.99_with_baseline")
+PURPLE = "gamma1.0_with_baseline"
 
 
 def main() -> None:
@@ -45,6 +47,9 @@ def main() -> None:
         seeds.append([r1(v) for v in diag["groups"][key]["final20_per_seed"]])
         late = diag["groups"][key]["outcomes_late_per_seed"]
         outcomes.append({k: int(sum(s.get(k, 0) for s in late)) for k in ("full", "pole", "track")})
+    late = diag["groups"][PURPLE]["outcomes_late_per_seed"]
+    seeds.append([r1(v) for v in diag["groups"][PURPLE]["final20_per_seed"]])
+    outcomes.append({k: int(sum(s.get(k, 0) for s in late)) for k in ("full", "pole", "track")})
 
     red, yellow = (np.array(s) for s in seeds[:2])
     order = np.argsort(yellow - red, kind="stable")
