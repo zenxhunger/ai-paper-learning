@@ -132,7 +132,7 @@ Changes one thing from the green car (γ = 0.99, minus the batch mean): the mean
 | λ = 1 | `379.3` | `499.8` | `99.1 / 0.6 / 0.3` |
 | λ = 1, no bootstrap | `369.5` | `487.9` | `88.5` full |
 
-- Paired AUC over 20 seeds (bootstrap 95% CI): λ=1 − green `+25 [6, 46]`, 17 wins; λ=0.95 − λ=1 `−17 [−27, −8.5]`; λ=1 bootstrap − no bootstrap `+9.8 [7, 13]`, 19 wins; λ=1 no bootstrap − green `+15 [−3.5, 36]`.
+- Paired AUC over 20 seeds (bootstrap 95% CI): λ=1 − green `+25 [6, 46]`, but only 12 wins (17 on the final-20 mean, 3 ties): the gain comes from green's slow seeds (green AUC 244–398 across seeds, λ=1 361–397), and without the largest (seed 14, `+136`) it is `+19 [3, 37]`; λ=0.95 − λ=1 `−17 [−27, −8.5]`; λ=1 bootstrap − no bootstrap `+9.8 [7, 13]`, 19 wins; λ=1 no bootstrap − green `+15 [−3.5, 36]`.
 - λ = 0 grades its own homework: explained variance in rounds 21–60 is `0.94` against its own target but `0.32` against the returns actually collected.
 - **Update direction** (`08_diagnostics.py`; 45 snapshots = seeds 0–4 × λ 0/0.95/1 runs × rounds 20/40/60; same actor, critic and episodes for all three weightings; gradients summed over steps, see the docstring; reference from 4,000 episodes played to 1,000 steps, split-half cosine `0.97`):
 
