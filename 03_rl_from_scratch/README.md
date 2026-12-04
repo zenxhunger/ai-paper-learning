@@ -34,6 +34,14 @@ JAX_PLATFORMS=cpu .venv/bin/python 08_critic_cartpole.py --seeds $(seq 0 19)    
 JAX_PLATFORMS=cpu .venv/bin/python 08_critic_cartpole.py --seeds $(seq 0 19) --lambdas 0.95 1 --no-bootstrap
 JAX_PLATFORMS=cpu .venv/bin/python 08_diagnostics.py       # update direction per lambda, 45 snapshots (~25 min)
 
+# Module 09: PPO on the car (CartPole-v1, the lambda=1 Critic car with 10 passes per round, 20 seeds; ~7 s per seed)
+for lr in 3e-4 1e-3 3e-3; do
+  JAX_PLATFORMS=cpu .venv/bin/python 09_ppo_cartpole.py --seeds $(seq 0 19) --epochs 1 --no-clip --lr $lr
+  JAX_PLATFORMS=cpu .venv/bin/python 09_ppo_cartpole.py --seeds $(seq 0 19) --epochs 10 --no-clip --lr $lr
+  JAX_PLATFORMS=cpu .venv/bin/python 09_ppo_cartpole.py --seeds $(seq 0 19) --epochs 10 --clip 0.2 --lr $lr
+done
+.venv/bin/python export_ppo_web.py <dir>                    # data for the fourth article's figures
+
 # Module 03: PPO Clip vs No-Clip (CartPole-v1, K=10 reuse epochs, 5 seeds)
 JAX_PLATFORMS=cpu .venv/bin/python 03_ppo_clip.py --all
 
@@ -143,6 +151,20 @@ Changes one thing from the green car (γ = 0.99, minus the batch mean): the mean
 | Single batch vs. reference (net) | `0.20` | `0.42` | **`0.43`** |
 
   On the car, 0.95 buys little stability over 1 and loses accuracy; λ = 0 points away from the reference in 12/45 snapshots (0.95: 2, 1: 0).
+
+### Module 09 · PPO on the car (`CartPole-v1`, 20 seeds, 120 updates, starting from module 08's λ = 1 car)
+
+The policy goes over each round's 5 episodes 10 times (full batch, importance ratio `ρ`), with or without PPO's clip (`ε = 0.2`); the critic, seeds and everything else are module 08's. With 1 pass the code reproduces module 08 exactly on 19/20 seeds (seed 4 drifts from round 42 by float error). No advantage normalisation, entropy bonus, gradient clipping or lr decay. Mean steps over 120 rounds (AUC); "drop" = some round, then ≥ 250 steps fewer within the next 6 rounds:
+
+| actor lr | 1 pass | 10 passes, no limit | 10 passes, clip 0.2 |
+|---|---|---|---|
+| `3e-4` | `40.1` | `399.3` (1 drop) | `403.7` (1 drop) |
+| `1e-3` | `222.0` | `360.1` (**14 drops**) | **`406.7`** (1 drop) |
+| `3e-3` (module 08) | `379.3` | `112.0` (**18 drops**) | `361.9` (0 drops) |
+
+- At module 08's lr, 10 passes without a limit collapse (−267 vs 1 pass, CI `[−308, −220]`); with clip there are no drops but it is not faster (−17, `[−45, 8]`). With a smaller step, one pass is too slow and reuse pays off: at `1e-3`, clip − 1 pass `+185 [172, 196]`, 20/20 wins.
+- At `1e-3`, no limit vs clip: similar early speed (rounds to a 10-round mean ≥ 475: median 38.5 vs 41.5), but 14 vs 1 seeds drop; AUC clip − no limit `+47 [−0.5, 99]`, 11 wins. Per-seed max KL (median) `0.88` vs `0.03`; every one of the 14 drops has a round with KL > 0.1 between peak and bottom, but only 52 of the 290 rounds with KL > 0.1 are followed by a drop. The clip run's single drop (seed 0) has KL ≤ 0.005.
+- Against module 08's λ = 1 car: clip at `3e-4` `+24 [19, 30]`, 20/20 wins, seed SD 7.7 vs 11.2; clip at `1e-3` `+27 [13, 41]`, 15 wins (`+25` without seed 6). Final-20 means are all ≈ 500 (ceiling).
 
 ### Module 03 · PPO Clip vs No-Clip (`CartPole-v1`, 50k steps, `K = 10` epochs, 5 seeds) + CleanRL Check
 
