@@ -22,6 +22,7 @@ For every module:
 | 02 | Model merging | [Model Soups](https://arxiv.org/abs/2203.05482), [Task Arithmetic](https://arxiv.org/abs/2212.04089), [TIES](https://arxiv.org/abs/2306.01708), [DARE](https://arxiv.org/abs/2311.03099) | done |
 | 03 | RL from scratch (JAX) | [REINFORCE](https://link.springer.com/article/10.1007/BF00992696), [GAE](https://arxiv.org/abs/1506.02438), [PPO](https://arxiv.org/abs/1707.06347), [37 Details](https://iclr-blog-track.github.io/2022/03/25/ppo-implementation-details/) | done |
 | 04 | Agent safety（HF 入侵复盘 + 前沿实验室安全策略） | [OpenAI incident report](https://openai.com/index/hugging-face-incident-and-the-road-ahead/), [HF timeline](https://huggingface.co/blog/agent-intrusion-technical-timeline), [METR/Redwood](https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/) | research（笔记见 `04_agent_safety/research.md`） |
+| 05 | LLM Security（四类攻击与经典论文脉络） | [Indirect Prompt Injection](https://arxiv.org/abs/2302.12173), [AgentDojo](https://arxiv.org/abs/2406.13352), [Instruction Hierarchy](https://arxiv.org/abs/2404.13208), [CaMeL](https://arxiv.org/abs/2503.18813) | learning（第 4 类笔记见 `05_llm_security/04_indirect_prompt_injection.md`） |
 
 ## Layout
 
